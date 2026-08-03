@@ -2165,11 +2165,21 @@ def _get_text_parts(message: dict) -> list[str]:
 
 
 def extract_skill_ids_from_messages(messages: list[dict]) -> set[str]:
-    """Extract skill IDs from <$skillId|label> and </skillId|label> mention tags."""
+    """Extract skill IDs from <$skillId|label> and </skillId|label> mention tags.
+
+    Only scans the latest user message, not the full history. Mention tags
+    are stripped from the outgoing model prompt (see strip_skill_mentions)
+    but that stripping never touches the persisted chat message content, so
+    a tag typed in an earlier turn remains in the stored conversation
+    forever. Scanning every message would silently re-activate that skill
+    on every subsequent turn instead of just the turn it was mentioned in.
+    """
     ids: set[str] = set()
-    for message in messages:
-        for text in _get_text_parts(message):
-            ids.update(m.group(1) or m.group(2) for m in SKILL_MENTION_RE.finditer(text))
+    last_user_message = get_last_user_message_item(messages)
+    if last_user_message is None:
+        return ids
+    for text in _get_text_parts(last_user_message):
+        ids.update(m.group(1) or m.group(2) for m in SKILL_MENTION_RE.finditer(text))
     return ids
 
 
