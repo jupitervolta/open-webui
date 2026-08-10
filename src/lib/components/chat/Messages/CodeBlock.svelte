@@ -561,6 +561,7 @@
 							value={code}
 							{id}
 							{lang}
+							{wrap}
 							onSave={() => {
 								saveCode();
 							}}
