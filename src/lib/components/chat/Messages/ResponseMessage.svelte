@@ -680,10 +680,6 @@
 			<div>
 				<div class="chat-{message.role} w-full min-w-full">
 					<div>
-						{#if model?.info?.meta?.capabilities?.status_updates ?? true}
-							<StatusHistory statusHistory={message?.statusHistory} />
-						{/if}
-
 						{#if message?.files && message.files?.filter( (f) => ['image', 'file'].includes(f.type) ).length > 0}
 							<div
 								class="my-1 w-full flex overflow-x-auto gap-2 flex-wrap"
@@ -889,14 +885,18 @@
 								/>
 							{/if}
 
-							{#if message.code_executions}
-								<CodeExecutions codeExecutions={message.code_executions} />
-							{/if}
-						</div>
+						{#if message.code_executions}
+							<CodeExecutions codeExecutions={message.code_executions} />
+						{/if}
 					</div>
 				</div>
+			</div>
 
-				{#if compactPreview && message.timestamp}
+			{#if model?.info?.meta?.capabilities?.status_updates ?? true}
+				<StatusHistory statusHistory={message?.statusHistory} />
+			{/if}
+
+			{#if compactPreview && message.timestamp}
 					<div class="mt-0.5 flex justify-start whitespace-nowrap text-gray-600 dark:text-gray-500">
 						<Tooltip
 							className="flex self-center"

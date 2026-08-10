@@ -68,6 +68,7 @@
 	let temporaryChatByDefault = false;
 	let chatFadeStreamingText = true;
 	let collapseCodeBlocks = false;
+	let wrapCodeBlocks = false;
 	let renderMarkdownInUserMessages = true;
 	let renderMarkdownInAssistantMessages = true;
 	let expandDetails = false;
@@ -244,6 +245,7 @@
 		copyFormatted = $settings?.copyFormatted ?? false;
 
 		collapseCodeBlocks = $settings?.collapseCodeBlocks ?? false;
+		wrapCodeBlocks = $settings?.wrapCodeBlocks ?? false;
 		renderMarkdownInUserMessages = $settings?.renderMarkdownInUserMessages ?? true;
 		renderMarkdownInAssistantMessages = $settings?.renderMarkdownInAssistantMessages ?? true;
 		expandDetails = $settings?.expandDetails ?? false;
@@ -1065,6 +1067,28 @@
 				</div>
 				<p class={settingDescriptionClass}>
 					{$i18n.t('Collapse code blocks by default.')}
+				</p>
+			</div>
+
+			<div>
+				<div class={settingRowClass}>
+					<div id="always-wrap-label" class={settingLabelClass}>
+						{$i18n.t('Always Word-Wrap Code Blocks')}
+					</div>
+
+					<div class={settingControlClass}>
+						<Switch
+							ariaLabelledbyId="always-wrap-label"
+							tooltip={true}
+							bind:state={wrapCodeBlocks}
+							on:change={() => {
+								saveSettings({ wrapCodeBlocks });
+							}}
+						/>
+					</div>
+				</div>
+				<p class={settingDescriptionClass}>
+					{$i18n.t('Word-wrap code blocks by default instead of horizontal scrolling.')}
 				</p>
 			</div>
 

@@ -27,6 +27,7 @@
 	export let boilerplate = '';
 	export let value = '';
 	export let className = 'text-sm';
+	export let wrap = false;
 
 	export let onSave = () => {};
 	export let onChange = () => {};
@@ -87,6 +88,7 @@
 	let isDarkMode = false;
 	let editorTheme = new Compartment();
 	let editorLanguage = new Compartment();
+	let editorWrap = new Compartment();
 
 	const getLang = async () => {
 		const language = languages.find((l) => l.alias.includes(lang));
@@ -217,12 +219,23 @@ print("${endTag}")
 			}
 		}),
 		editorTheme.of([]),
-		editorLanguage.of([])
+		editorLanguage.of([]),
+		editorWrap.of(wrap ? [EditorView.lineWrapping] : [])
 	];
 
 	$: if (lang) {
 		setLanguage();
 	}
+
+	$: if (codeEditor) {
+		setWrap(wrap);
+	}
+
+	const setWrap = (shouldWrap: boolean) => {
+		codeEditor?.dispatch({
+			effects: editorWrap.reconfigure(shouldWrap ? [EditorView.lineWrapping] : [])
+		});
+	};
 
 	const setLanguage = async () => {
 		const language = await getLang();

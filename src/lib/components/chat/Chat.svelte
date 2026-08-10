@@ -281,12 +281,20 @@
 
 		for (let idx = activeMessages.length - 1; idx >= 0; idx -= 1) {
 			const usage = activeMessages[idx]?.usage ?? activeMessages[idx]?.info?.usage;
-			const inputTokens = usage?.input_tokens ?? usage?.prompt_tokens;
-			if (inputTokens) {
+			// prompt_tokens/completion_tokens are the real size of the latest
+			// request only; input_tokens/output_tokens are merge_usage()'s
+			// cumulative SUM across every LLM sub-call in a tool-calling turn
+			// (see backend/open_webui/utils/response.py), so they overstate
+			// "what's actually in context" by however many tool-call rounds
+			// that turn had. Prefer the real, non-cumulative fields first,
+			// matching _estimate_total_tokens()'s own preference order in
+			// context_compaction.py.
+			const promptTokens = usage?.prompt_tokens ?? usage?.input_tokens;
+			if (promptTokens) {
 				hasUsageCheckpoint = true;
 				estimatedTokens =
-					Number(inputTokens || 0) +
-					Number(usage.output_tokens ?? usage.completion_tokens ?? 0) +
+					Number(promptTokens || 0) +
+					Number(usage.completion_tokens ?? usage.output_tokens ?? 0) +
 					estimateMessagesTokens(activeMessages.slice(idx + 1));
 				break;
 			}
@@ -306,6 +314,34 @@
 	};
 
 	$: contextUsage = getContextUsage() ?? (contextCompactionEnabled ? serverContextUsage : null);
+
+	// "How much is in this chat" -- the full history's size from the very
+	// start, deliberately ignoring any contextSummary checkpoint, unlike
+	// getContextUsage() above ("what would actually be sent right now").
+	// Always a char/4 estimate: once a real compaction has happened, no
+	// later request's real usage reflects the dropped messages' true
+	// tokenization any more, so there is no exact source for this number.
+	const getChatTotalUsage = () => {
+		if (!history?.currentId) {
+			return null;
+		}
+
+		const messages = createMessagesList(history, history.currentId);
+		if (!messages.length) {
+			return null;
+		}
+
+		const estimatedTokens =
+			estimateTokens($settings?.system ?? '') + estimateMessagesTokens(messages);
+
+		return {
+			tokens: estimatedTokens,
+			estimated_tokens: estimatedTokens,
+			source: 'estimated'
+		};
+	};
+
+	$: chatTotalUsage = getChatTotalUsage();
 	$: embeddedHeaderTitle = embeddedTitle || $chatTitle || $i18n.t('Chat');
 
 	let selectedToolIds = [];
@@ -935,6 +971,23 @@
 					});
 				}
 				contextCompactionToastId = null;
+			}
+
+			// Patch the checkpoint message's contextSummary directly into
+			// this tab's in-memory history so /status's own checkpoint
+			// search (getContextUsage(), which walks history.messages for a
+			// contextSummary) picks up a real compaction immediately --
+			// without this, the DB write context_compaction.py already did
+			// is invisible here until the chat is reloaded, so /status can
+			// only ever climb within a single browser session.
+			if (
+				!status?.error &&
+				status?.checkpoint_message_id &&
+				typeof status?.summary === 'string' &&
+				history.messages[status.checkpoint_message_id]
+			) {
+				history.messages[status.checkpoint_message_id].contextSummary = status.summary;
+				history = history;
 			}
 			return;
 		}
@@ -3971,6 +4024,7 @@
 										dropzoneId={messageInputDropzoneId}
 										chatId={$chatId}
 										{contextUsage}
+										{chatTotalUsage}
 										{contextCompactionEnabled}
 										compactHandler={handleManualCompact}
 										statusHandler={handleStatusCommand}
@@ -4090,6 +4144,7 @@
 										dropzoneId={messageInputDropzoneId}
 										chatId={$chatId}
 										{contextUsage}
+										{chatTotalUsage}
 										{contextCompactionEnabled}
 										compactHandler={handleManualCompact}
 										statusHandler={handleStatusCommand}

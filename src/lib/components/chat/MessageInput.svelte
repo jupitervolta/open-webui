@@ -121,6 +121,12 @@
 	export let forkHandler: Function = () => {};
 	export let chatId = '';
 	export let contextUsage = null;
+	// Full chat size (every message from the start, ignoring any
+	// compaction that has happened) -- always an approximation, since
+	// once a real compaction has run, the model's own real prompt sizes
+	// no longer reflect the dropped messages at all. Distinct from
+	// contextUsage, which is "what would actually be sent right now."
+	export let chatTotalUsage = null;
 	export let contextCompactionEnabled = false;
 
 	export let autoScroll = false;
@@ -444,12 +450,16 @@
 
 		for (let idx = activeMessages.length - 1; idx >= 0; idx -= 1) {
 			const usage = activeMessages[idx]?.usage ?? activeMessages[idx]?.info?.usage;
-			const inputTokens = usage?.input_tokens ?? usage?.prompt_tokens;
-			if (inputTokens) {
+			// See the matching comment in Chat.svelte's getContextUsage() --
+			// prompt_tokens/completion_tokens are the real size of the latest
+			// request only; input_tokens/output_tokens are merge_usage()'s
+			// cumulative sum across every tool-calling round in the turn.
+			const promptTokens = usage?.prompt_tokens ?? usage?.input_tokens;
+			if (promptTokens) {
 				hasUsageCheckpoint = true;
 				estimatedTokens =
-					Number(inputTokens || 0) +
-					Number(usage.output_tokens ?? usage.completion_tokens ?? 0) +
+					Number(promptTokens || 0) +
+					Number(usage.completion_tokens ?? usage.output_tokens ?? 0) +
 					estimateMessagesTokens(activeMessages.slice(idx + 1));
 				break;
 			}
@@ -491,6 +501,10 @@
 			: `${contextTokens} ${$i18n.t('tokens')}`
 		: $i18n.t('unknown');
 	$: contextBarPercent = contextHasThreshold ? Math.min(contextPercent, 100) : 0;
+
+	$: chatTotalValue = chatTotalUsage
+		? `~${formatTokenCount(chatTotalUsage?.estimated_tokens || chatTotalUsage?.tokens || 0)} ${$i18n.t('tokens')}`
+		: $i18n.t('unknown');
 
 	const getCommand = () => {
 		const chatInput = document.getElementById('chat-input');
@@ -1542,6 +1556,15 @@
 												></div>
 											</div>
 										{/if}
+									</div>
+
+									<div class="flex min-h-4 items-center gap-3 text-gray-600 dark:text-gray-400">
+										<span class="min-w-0 flex-1 truncate">Chat total</span>
+										<span
+											class="shrink-0 font-mono text-[0.625rem] text-gray-400 dark:text-gray-600"
+										>
+											{chatTotalValue}
+										</span>
 									</div>
 
 									{#if messageQueue.length}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 from fastapi.responses import JSONResponse
@@ -57,7 +58,12 @@ async def compact_messages_for_request(
 
     messages, previous_summary = _apply_latest_summary_checkpoint(messages)
     token_threshold = _resolve_token_threshold(config['token_threshold'], config['token_cap'], metadata)
-    if not _exceeds_token_threshold(messages, system_prompt, previous_summary, token_threshold) or len(messages) <= 3:
+    # Computed once and reused below for context_compaction_result's
+    # "before_tokens" on an actual compaction -- see _estimate_total_
+    # tokens' docstring for why this must stay the one source of truth
+    # for "how big is this" rather than re-estimating separately.
+    before_tokens = _estimate_total_tokens(messages, system_prompt, previous_summary)
+    if token_threshold <= 0 or before_tokens <= token_threshold or len(messages) <= 3:
         return [*system_messages, *messages], previous_summary, False
 
     boundary = _find_compaction_boundary(messages, config['retention_percentage'])
@@ -84,6 +90,10 @@ async def compact_messages_for_request(
             }
         )
 
+    # Timed around exactly the one call in this whole function that can
+    # meaningfully take real wall-clock time (a full extra LLM call) --
+    # everything else here is local Python, not worth timing separately.
+    start_time = time.monotonic()
     try:
         summary = await _generate_summary(
             request,
@@ -96,6 +106,20 @@ async def compact_messages_for_request(
             config['prompt_template'],
         )
     except Exception:
+        # Recorded on `metadata` (the same dict object later handed to
+        # every Filter as __metadata__, see middleware.py's extra_params
+        # construction) so a chat-log-facing Filter can show a failed
+        # attempt too, not just successes -- distinct from the identical
+        # data already going out over the websocket via event_emitter
+        # below, which only reaches an ephemeral toast, never the
+        # persisted chat log.
+        metadata['context_compaction_result'] = {
+            'compacted': False,
+            'error': True,
+            'dropped_messages': len(compacted_messages),
+            'before_tokens': before_tokens,
+            'duration_ms': round((time.monotonic() - start_time) * 1000),
+        }
         if event_emitter:
             await event_emitter(
                 {
@@ -109,6 +133,7 @@ async def compact_messages_for_request(
                 }
             )
         raise
+    duration_ms = round((time.monotonic() - start_time) * 1000)
 
     chat_id = metadata.get('chat_id')
     checkpoint_message_id = (
@@ -123,14 +148,26 @@ async def compact_messages_for_request(
         )
 
     log.info(
-        'Compacted chat context for chat=%s checkpoint=%s response=%s dropped=%d kept=%d summary_chars=%d',
+        'Compacted chat context for chat=%s checkpoint=%s response=%s dropped=%d kept=%d summary_chars=%d duration_ms=%d',
         chat_id,
         checkpoint_message_id,
         metadata.get('message_id'),
         len(compacted_messages),
         len(recent_messages),
         len(summary),
+        duration_ms,
     )
+
+    after_tokens = _estimate_total_tokens(recent_messages, system_prompt, summary)
+    metadata['context_compaction_result'] = {
+        'compacted': True,
+        'dropped_messages': len(compacted_messages),
+        'kept_messages': len(recent_messages),
+        'before_tokens': before_tokens,
+        'after_tokens': after_tokens,
+        'duration_ms': duration_ms,
+        'summary_chars': len(summary),
+    }
 
     if event_emitter:
         await event_emitter(
@@ -140,6 +177,15 @@ async def compact_messages_for_request(
                     'action': 'context_compaction',
                     'description': 'Context compacted',
                     'done': True,
+                    # Lets the frontend patch its own in-memory history
+                    # instead of only showing a toast -- see Chat.svelte's
+                    # handleContextCompactionStatus. Without this, /status's
+                    # own checkpoint search (for `contextSummary`) can never
+                    # find this compaction until the chat is reloaded from
+                    # the DB, even though the DB write above already
+                    # happened.
+                    'checkpoint_message_id': checkpoint_message_id,
+                    'summary': summary,
                 },
             }
         )
@@ -167,8 +213,15 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         messages_map = history.get('messages') or {}
 
     messages, previous_summary = _apply_latest_summary_checkpoint(get_message_list(messages_map, current_id))
-    compacted_messages = messages[:-1]
-    recent_messages = messages[-1:]
+    # Reuse the same boundary helper the automatic in-request path uses
+    # (compact_messages_for_request above) instead of always keeping just
+    # the single most recent message -- that was far more aggressive than
+    # config['retention_percentage'] actually calls for, and meant manual
+    # (button/Tool-triggered) compaction behaved inconsistently with
+    # automatic compaction of the same chat.
+    boundary = _find_compaction_boundary(messages, config['retention_percentage'])
+    compacted_messages = messages[:boundary]
+    recent_messages = messages[boundary:]
     if not compacted_messages or not recent_messages:
         return {'ok': True, 'compacted': False, 'reason': 'too_short'}
 
@@ -182,8 +235,9 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         previous_summary,
         config['prompt_template'],
     )
+    checkpoint_message_id = recent_messages[0].get('id') or current_id
     await Chats.upsert_message_to_chat_by_id_and_message_id(
-        chat.id, current_id, {'contextSummary': summary}, touch=False
+        chat.id, checkpoint_message_id, {'contextSummary': summary}, touch=False
     )
 
     return {
@@ -313,10 +367,13 @@ def _apply_latest_summary_checkpoint(messages: list[dict]) -> tuple[list[dict], 
     return messages[summary_idx:], summary
 
 
-def _exceeds_token_threshold(messages: list[dict], system_prompt: str, summary: str | None, threshold: int) -> bool:
-    if threshold <= 0:
-        return False
-
+def _estimate_total_tokens(messages: list[dict], system_prompt: str, summary: str | None) -> int:
+    # Prefers the last real, model-reported usage figure (exact) plus a
+    # cheap estimate for anything after it, over estimating the whole
+    # list from scratch -- shared by the threshold check below and by
+    # the before/after numbers recorded on `context_compaction_result`
+    # (see compact_messages_for_request), so both use one definition of
+    # "how big is this" rather than two that could silently disagree.
     for idx in range(len(messages) - 1, -1, -1):
         usage = messages[idx].get('usage') or (messages[idx].get('info') or {}).get('usage')
         if isinstance(usage, dict) and (
@@ -338,10 +395,9 @@ def _exceeds_token_threshold(messages: list[dict], system_prompt: str, summary: 
                 + int(usage.get('cache_n') or 0)
             )
         ):
-            return tokens + _estimate_messages_tokens(messages[idx + 1 :]) > threshold
+            return tokens + _estimate_messages_tokens(messages[idx + 1 :])
 
-    estimated = _estimate_tokens(system_prompt) + _estimate_tokens(summary or '') + _estimate_messages_tokens(messages)
-    return estimated > threshold
+    return _estimate_tokens(system_prompt) + _estimate_tokens(summary or '') + _estimate_messages_tokens(messages)
 
 
 def _find_compaction_boundary(messages: list[dict], retention_percentage: int = 40) -> int:
