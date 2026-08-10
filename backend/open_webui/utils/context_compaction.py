@@ -167,8 +167,15 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         messages_map = history.get('messages') or {}
 
     messages, previous_summary = _apply_latest_summary_checkpoint(get_message_list(messages_map, current_id))
-    compacted_messages = messages[:-1]
-    recent_messages = messages[-1:]
+    # Reuse the same boundary helper the automatic in-request path uses
+    # (compact_messages_for_request above) instead of always keeping just
+    # the single most recent message -- that was far more aggressive than
+    # config['retention_percentage'] actually calls for, and meant manual
+    # (button/Tool-triggered) compaction behaved inconsistently with
+    # automatic compaction of the same chat.
+    boundary = _find_compaction_boundary(messages, config['retention_percentage'])
+    compacted_messages = messages[:boundary]
+    recent_messages = messages[boundary:]
     if not compacted_messages or not recent_messages:
         return {'ok': True, 'compacted': False, 'reason': 'too_short'}
 
@@ -182,8 +189,9 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         previous_summary,
         config['prompt_template'],
     )
+    checkpoint_message_id = recent_messages[0].get('id') or current_id
     await Chats.upsert_message_to_chat_by_id_and_message_id(
-        chat.id, current_id, {'contextSummary': summary}, touch=False
+        chat.id, checkpoint_message_id, {'contextSummary': summary}, touch=False
     )
 
     return {
