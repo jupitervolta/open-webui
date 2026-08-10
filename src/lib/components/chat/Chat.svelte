@@ -281,12 +281,20 @@
 
 		for (let idx = activeMessages.length - 1; idx >= 0; idx -= 1) {
 			const usage = activeMessages[idx]?.usage ?? activeMessages[idx]?.info?.usage;
-			const inputTokens = usage?.input_tokens ?? usage?.prompt_tokens;
-			if (inputTokens) {
+			// prompt_tokens/completion_tokens are the real size of the latest
+			// request only; input_tokens/output_tokens are merge_usage()'s
+			// cumulative SUM across every LLM sub-call in a tool-calling turn
+			// (see backend/open_webui/utils/response.py), so they overstate
+			// "what's actually in context" by however many tool-call rounds
+			// that turn had. Prefer the real, non-cumulative fields first,
+			// matching _estimate_total_tokens()'s own preference order in
+			// context_compaction.py.
+			const promptTokens = usage?.prompt_tokens ?? usage?.input_tokens;
+			if (promptTokens) {
 				hasUsageCheckpoint = true;
 				estimatedTokens =
-					Number(inputTokens || 0) +
-					Number(usage.output_tokens ?? usage.completion_tokens ?? 0) +
+					Number(promptTokens || 0) +
+					Number(usage.completion_tokens ?? usage.output_tokens ?? 0) +
 					estimateMessagesTokens(activeMessages.slice(idx + 1));
 				break;
 			}
