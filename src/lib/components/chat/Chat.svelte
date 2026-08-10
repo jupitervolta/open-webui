@@ -306,6 +306,34 @@
 	};
 
 	$: contextUsage = getContextUsage() ?? (contextCompactionEnabled ? serverContextUsage : null);
+
+	// "How much is in this chat" -- the full history's size from the very
+	// start, deliberately ignoring any contextSummary checkpoint, unlike
+	// getContextUsage() above ("what would actually be sent right now").
+	// Always a char/4 estimate: once a real compaction has happened, no
+	// later request's real usage reflects the dropped messages' true
+	// tokenization any more, so there is no exact source for this number.
+	const getChatTotalUsage = () => {
+		if (!history?.currentId) {
+			return null;
+		}
+
+		const messages = createMessagesList(history, history.currentId);
+		if (!messages.length) {
+			return null;
+		}
+
+		const estimatedTokens =
+			estimateTokens($settings?.system ?? '') + estimateMessagesTokens(messages);
+
+		return {
+			tokens: estimatedTokens,
+			estimated_tokens: estimatedTokens,
+			source: 'estimated'
+		};
+	};
+
+	$: chatTotalUsage = getChatTotalUsage();
 	$: embeddedHeaderTitle = embeddedTitle || $chatTitle || $i18n.t('Chat');
 
 	let selectedToolIds = [];
@@ -3971,6 +3999,7 @@
 										dropzoneId={messageInputDropzoneId}
 										chatId={$chatId}
 										{contextUsage}
+										{chatTotalUsage}
 										{contextCompactionEnabled}
 										compactHandler={handleManualCompact}
 										statusHandler={handleStatusCommand}
@@ -4090,6 +4119,7 @@
 										dropzoneId={messageInputDropzoneId}
 										chatId={$chatId}
 										{contextUsage}
+										{chatTotalUsage}
 										{contextCompactionEnabled}
 										compactHandler={handleManualCompact}
 										statusHandler={handleStatusCommand}
