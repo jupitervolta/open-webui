@@ -936,6 +936,23 @@
 				}
 				contextCompactionToastId = null;
 			}
+
+			// Patch the checkpoint message's contextSummary directly into
+			// this tab's in-memory history so /status's own checkpoint
+			// search (getContextUsage(), which walks history.messages for a
+			// contextSummary) picks up a real compaction immediately --
+			// without this, the DB write context_compaction.py already did
+			// is invisible here until the chat is reloaded, so /status can
+			// only ever climb within a single browser session.
+			if (
+				!status?.error &&
+				status?.checkpoint_message_id &&
+				typeof status?.summary === 'string' &&
+				history.messages[status.checkpoint_message_id]
+			) {
+				history.messages[status.checkpoint_message_id].contextSummary = status.summary;
+				history = history;
+			}
 			return;
 		}
 
