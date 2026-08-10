@@ -140,6 +140,15 @@ async def compact_messages_for_request(
                     'action': 'context_compaction',
                     'description': 'Context compacted',
                     'done': True,
+                    # Lets the frontend patch its own in-memory history
+                    # instead of only showing a toast -- see Chat.svelte's
+                    # handleContextCompactionStatus. Without this, /status's
+                    # own checkpoint search (for `contextSummary`) can never
+                    # find this compaction until the chat is reloaded from
+                    # the DB, even though the DB write above already
+                    # happened.
+                    'checkpoint_message_id': checkpoint_message_id,
+                    'summary': summary,
                 },
             }
         )
