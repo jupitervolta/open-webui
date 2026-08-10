@@ -551,7 +551,7 @@
 					? editorClassName
 					: executing || stdout || stderr || result
 						? ''
-						: 'rounded-b-2xl'} overflow-hidden"
+						: 'rounded-b-2xl'} overflow-hidden min-w-0"
 			>
 				<div class=" pt-6.5 bg-white dark:bg-black"></div>
 
@@ -570,7 +570,7 @@
 						/>
 					{:else}
 						<pre
-							class=" hljs p-4 px-5 {wrap ? '' : 'overflow-x-auto'}"
+							class=" hljs p-4 px-5 min-w-0 {wrap ? '' : 'overflow-x-auto'}"
 							style="border-top-left-radius: 0px; border-top-right-radius: 0px; {(executing ||
 								stdout ||
 								stderr ||
