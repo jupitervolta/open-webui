@@ -39,6 +39,7 @@
 	export let run = true;
 	export let preview = false;
 	export let collapsed = false;
+	export let wrap = false;
 
 	export let token;
 	export let lang = '';
@@ -78,6 +79,10 @@
 
 	const collapseCodeBlock = () => {
 		collapsed = !collapsed;
+	};
+
+	const toggleWrap = () => {
+		wrap = !wrap;
 	};
 
 	const saveCode = () => {
@@ -482,6 +487,15 @@
 						</div>
 					</button>
 
+					<button
+						class="flex gap-1 items-center bg-none border-none transition rounded-md px-1.5 py-0.5 bg-white dark:bg-black"
+						on:click={toggleWrap}
+					>
+						<div>
+							{wrap ? $i18n.t('No Wrap') : $i18n.t('Wrap')}
+						</div>
+					</button>
+
 					{#if ($config?.features?.enable_code_execution ?? true) && (lang.toLowerCase() === 'python' || lang.toLowerCase() === 'py' || (lang === '' && checkPythonCode(code)))}
 						{#if executing}
 							<div
@@ -537,7 +551,7 @@
 					? editorClassName
 					: executing || stdout || stderr || result
 						? ''
-						: 'rounded-b-2xl'} overflow-hidden"
+						: 'rounded-b-2xl'} overflow-hidden min-w-0"
 			>
 				<div class=" pt-6.5 bg-white dark:bg-black"></div>
 
@@ -547,6 +561,7 @@
 							value={code}
 							{id}
 							{lang}
+							{wrap}
 							onSave={() => {
 								saveCode();
 							}}
@@ -556,13 +571,15 @@
 						/>
 					{:else}
 						<pre
-							class=" hljs p-4 px-5 overflow-x-auto"
+							class=" hljs p-4 px-5 min-w-0 {wrap ? '' : 'overflow-x-auto'}"
 							style="border-top-left-radius: 0px; border-top-right-radius: 0px; {(executing ||
 								stdout ||
 								stderr ||
 								result) &&
 								'border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;'}"><code
-								class="language-{lang} rounded-t-none whitespace-pre text-sm"
+								class="language-{lang} rounded-t-none text-sm {wrap
+									? 'whitespace-pre-wrap break-words'
+									: 'whitespace-pre'}"
 								>{#if lang && hljs.getLanguage(lang)}{@html hljs.highlight(code, {
 										language: lang,
 										ignoreIllegals: true
