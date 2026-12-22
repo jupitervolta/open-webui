@@ -204,8 +204,9 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         return {'ok': True, 'compacted': False, 'reason': 'empty'}
 
     history, summary = _apply_latest_summary_checkpoint(get_message_list(messages_map, current_id))
-    compacted, messages = history[:-1], history[-1:]
-    if not compacted:
+    boundary = _find_compaction_boundary(history, config['retention_percentage'])
+    compacted, messages = history[:boundary], history[boundary:]
+    if not compacted or not messages:
         return {'ok': True, 'compacted': False, 'reason': 'too_short'}
 
     new_summary = await _generate_summary(
@@ -219,8 +220,13 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         summary,
         config['prompt_template'],
     )
+    # The summary goes on the first kept message. Every kept reply was counted before the summary, so the
+    # reply id is the latest one: usage up to and including it is ignored when the request is sized.
     await Chats.upsert_message_to_chat_by_id_and_message_id(
-        chat.id, current_id, {'contextSummary': new_summary, 'contextSummaryReplyId': None}, touch=False
+        chat.id,
+        messages[0].get('id') or current_id,
+        {'contextSummary': new_summary, 'contextSummaryReplyId': current_id},
+        touch=False,
     )
 
     return {
