@@ -2,7 +2,11 @@
 
 import re
 
-from open_webui.utils.misc import get_content_from_message, set_last_user_message_content
+from open_webui.utils.misc import (
+    get_content_from_message,
+    get_last_user_message_item,
+    set_last_user_message_content,
+)
 
 
 # Match DB skill IDs and machine skill IDs created by the $ picker.
@@ -21,11 +25,17 @@ def _get_text_parts(message: dict) -> list[str]:
 
 
 def extract_skill_ids_from_messages(messages: list[dict]) -> set[str]:
-    """Extract skill IDs from <$skillId|label> and </skillId|label> mention tags."""
+    """Extract skill IDs from <$skillId|label> and </skillId|label> mention tags.
+
+    Only the latest user message is scanned. A tag typed in an earlier turn stays in the stored
+    chat forever, so scanning every message would re-activate that skill on every later turn.
+    """
     ids: set[str] = set()
-    for message in messages:
-        for text in _get_text_parts(message):
-            ids.update(m.group(1) or m.group(2) for m in SKILL_MENTION_RE.finditer(text))
+    last_user_message = get_last_user_message_item(messages)
+    if last_user_message is None:
+        return ids
+    for text in _get_text_parts(last_user_message):
+        ids.update(m.group(1) or m.group(2) for m in SKILL_MENTION_RE.finditer(text))
     return ids
 
 

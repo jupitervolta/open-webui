@@ -23,6 +23,7 @@
 	export let onCompact: (() => void) | undefined = undefined;
 	export let threads: ChatChild[] = [];
 	export let onReload: () => Promise<void> = async () => {};
+	export let history: any = null;
 
 	export let show = false;
 
@@ -110,6 +111,7 @@
 			{queuedCount}
 			{todoCount}
 			{chatId}
+			{history}
 			onCompact={onCompact &&
 				(() => {
 					show = false;

@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { copyToClipboard } from '$lib/utils';
+	import { settings } from '$lib/stores';
+	import { copyToClipboard, createMessagesList } from '$lib/utils';
+	import { estimateTokens, estimateMessagesTokens } from '$lib/utils/contextUsage';
 
 	const i18n = getContext<any>('i18n');
 
@@ -10,6 +12,7 @@
 	export let chatId = '';
 	export let onCompact: (() => void) | undefined = undefined;
 	export let showContextDetails = true;
+	export let history: any = null;
 
 	let copied = false;
 
@@ -31,6 +34,15 @@
 		}, 1600);
 	};
 
+	// Whole history from the first message, ignoring compaction.
+	$: chatTotalTokens = history?.currentId
+		? estimateTokens($settings?.system ?? '') +
+			estimateMessagesTokens(createMessagesList(history, history.currentId))
+		: null;
+	$: chatTotalValue =
+		chatTotalTokens !== null
+			? `~${formatTokenCount(chatTotalTokens)} ${$i18n.t('tokens')}`
+			: $i18n.t('unknown');
 	$: hasThreshold = Number(contextUsage?.threshold) > 0;
 	$: percent = hasThreshold ? Math.max(0, Math.round(contextUsage?.percent ?? 0)) : 0;
 	$: tokens = formatTokenCount(contextUsage?.estimated_tokens || contextUsage?.tokens || 0);
@@ -139,6 +151,15 @@
 					{$i18n.t('Compact')}
 				</button>
 			{/if}
+		</div>
+	{/if}
+
+	{#if history}
+		<div class="flex min-h-5 items-center gap-3 text-base-600 dark:text-base-400">
+			<span class="min-w-0 flex-1 truncate">{$i18n.t('Chat total')}</span>
+			<span class="font-mono text-[0.625rem] text-base-400 dark:text-base-600">
+				{chatTotalValue}
+			</span>
 		</div>
 	{/if}
 

@@ -6666,6 +6666,7 @@
 {#snippet renderChatStatus()}
 	<ChatStatus
 		chatId={$chatId}
+		{history}
 		{contextUsage}
 		queuedCount={messageQueue.length}
 		todoCount={chatTodos.length}

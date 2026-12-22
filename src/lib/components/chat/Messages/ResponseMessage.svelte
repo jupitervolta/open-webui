@@ -798,10 +798,6 @@
 			<div>
 				<div class="chat-{role} w-full min-w-full">
 					<div>
-						{#if model?.info?.meta?.capabilities?.status_updates ?? true}
-							<StatusHistory statusHistory={message?.statusHistory} />
-						{/if}
-
 						{#if message?.files && message.files?.filter( (f) => ['image', 'video', 'file'].includes(f.type) ).length > 0}
 							<div class="my-1 w-full flex overflow-x-auto gap-2 flex-wrap">
 								{#each message.files.filter( (f) => ['image', 'video', 'file'].includes(f.type) ) as file}
@@ -1051,6 +1047,10 @@
 						</div>
 					</div>
 				</div>
+
+				{#if model?.info?.meta?.capabilities?.status_updates ?? true}
+					<StatusHistory statusHistory={message?.statusHistory} />
+				{/if}
 
 				{#if compactPreview && responseTimestamp}
 					<div class="mt-0.5 flex justify-start whitespace-nowrap text-base-600 dark:text-base-500">

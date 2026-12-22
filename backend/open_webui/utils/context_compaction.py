@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import logging
 import re
+import time
 from dataclasses import dataclass
 from itertools import takewhile
 from typing import Any
@@ -73,6 +74,8 @@ class MessageSplit:
     summary: str | None
     compacted: list[dict]
     messages: list[dict]
+    # Size estimate before compaction, for context_compaction_result.
+    before_tokens: int = 0
 
 
 async def split_messages(messages: list[dict], metadata: dict, system_prompt: str = '') -> MessageSplit:
@@ -87,7 +90,8 @@ async def split_messages(messages: list[dict], metadata: dict, system_prompt: st
     messages, summary = _apply_latest_summary_checkpoint(messages)
     system_prompt = system_prompt or (get_system_prompt_from_message(system_messages[0]) if system_messages else '')
     token_threshold = _resolve_token_threshold(config['token_threshold'], config['token_cap'], metadata)
-    if token_threshold <= 0 or _estimate_request_tokens(messages, system_prompt, summary) <= token_threshold:
+    before_tokens = _estimate_request_tokens(messages, system_prompt, summary)
+    if token_threshold <= 0 or before_tokens <= token_threshold:
         return MessageSplit(system_messages, summary, [], messages)
 
     # A tool loop's messages carry the turn's summary only in the system message.
@@ -95,7 +99,7 @@ async def split_messages(messages: list[dict], metadata: dict, system_prompt: st
     boundary = _find_compaction_boundary(messages, config['retention_percentage'])
     if not messages[:boundary] or not messages[boundary:]:
         return MessageSplit(system_messages, summary, [], messages)
-    return MessageSplit(system_messages, summary, messages[:boundary], messages[boundary:])
+    return MessageSplit(system_messages, summary, messages[:boundary], messages[boundary:], before_tokens)
 
 
 async def compact_messages(
@@ -112,18 +116,30 @@ async def compact_messages(
     if not split.compacted:
         return [*split.system_messages, *split.messages], split.summary, []
 
-    new_summary = await _generate_summary(
-        request,
-        form_data,
-        user,
-        model_id,
-        models,
-        split.compacted,
-        split.messages,
-        split.summary,
-        (await _load_config())['prompt_template'],
-        bypass_system_prompt,
-    )
+    start_time = time.monotonic()
+    try:
+        new_summary = await _generate_summary(
+            request,
+            form_data,
+            user,
+            model_id,
+            models,
+            split.compacted,
+            split.messages,
+            split.summary,
+            (await _load_config())['prompt_template'],
+            bypass_system_prompt,
+        )
+    except Exception:
+        metadata['context_compaction_result'] = {
+            'compacted': False,
+            'error': True,
+            'dropped_messages': len(split.compacted),
+            'before_tokens': split.before_tokens,
+            'duration_ms': round((time.monotonic() - start_time) * 1000),
+        }
+        raise
+    duration_ms = round((time.monotonic() - start_time) * 1000)
 
     chat_id = metadata.get('chat_id')
     checkpoint = split.messages[0]
@@ -148,6 +164,21 @@ async def compact_messages(
         len(split.messages),
         len(new_summary),
     )
+
+    # Kept replies still carry the usage the provider reported for the full history, so leave it out here.
+    kept_messages = [
+        {key: value for key, value in message.items() if key not in ('usage', 'info')} for message in split.messages
+    ]
+    system_prompt = get_system_prompt_from_message(split.system_messages[0]) if split.system_messages else ''
+    metadata['context_compaction_result'] = {
+        'compacted': True,
+        'dropped_messages': len(split.compacted),
+        'kept_messages': len(split.messages),
+        'before_tokens': split.before_tokens,
+        'after_tokens': _estimate_request_tokens(kept_messages, system_prompt, new_summary),
+        'duration_ms': duration_ms,
+        'summary_chars': len(new_summary),
+    }
 
     if chat_id and metadata.get('message_id') and checkpoint.get('role') == 'user':
         from open_webui.socket.main import get_event_emitter
@@ -204,8 +235,9 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         return {'ok': True, 'compacted': False, 'reason': 'empty'}
 
     history, summary = _apply_latest_summary_checkpoint(get_message_list(messages_map, current_id))
-    compacted, messages = history[:-1], history[-1:]
-    if not compacted:
+    boundary = _find_compaction_boundary(history, config['retention_percentage'])
+    compacted, messages = history[:boundary], history[boundary:]
+    if not compacted or not messages:
         return {'ok': True, 'compacted': False, 'reason': 'too_short'}
 
     new_summary = await _generate_summary(
@@ -219,8 +251,13 @@ async def compact_chat_branch(request, user, chat: Any, model_id: str, models: d
         summary,
         config['prompt_template'],
     )
+    # The summary goes on the first kept message. Every kept reply was counted before the summary, so the
+    # reply id is the latest one: usage up to and including it is ignored when the request is sized.
     await Chats.upsert_message_to_chat_by_id_and_message_id(
-        chat.id, current_id, {'contextSummary': new_summary, 'contextSummaryReplyId': None}, touch=False
+        chat.id,
+        messages[0].get('id') or current_id,
+        {'contextSummary': new_summary, 'contextSummaryReplyId': current_id},
+        touch=False,
     )
 
     return {

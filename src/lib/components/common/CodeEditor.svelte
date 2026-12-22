@@ -26,6 +26,7 @@
 	export let value = '';
 	export let className = 'text-sm';
 	export let readOnly = false;
+	export let wrap = false;
 
 	export let onSave = () => {};
 	export let onChange: (value: string) => void = () => {};
@@ -90,6 +91,12 @@
 	let editorLanguage = new Compartment();
 	const editorPlaceholder = new Compartment();
 	const editorReadOnly = new Compartment();
+	const editorWrap = new Compartment();
+	$: if (codeEditor) {
+		codeEditor.dispatch({
+			effects: editorWrap.reconfigure(wrap ? [EditorView.lineWrapping] : [])
+		});
+	}
 	$: if (codeEditor) {
 		codeEditor.dispatch({
 			effects: editorReadOnly.reconfigure([
@@ -172,7 +179,8 @@
 			}
 		}),
 		editorTheme.of([]),
-		editorLanguage.of([])
+		editorLanguage.of([]),
+		editorWrap.of(wrap ? [EditorView.lineWrapping] : [])
 	];
 
 	$: if (lang) {

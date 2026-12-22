@@ -53,6 +53,7 @@
 	export let run = true;
 	export let preview = false;
 	export let collapsed = false;
+	export let wrap = false;
 
 	export let token;
 	export let lang = '';
@@ -106,6 +107,10 @@
 
 	const collapseCodeBlock = () => {
 		collapsed = !collapsed;
+	};
+
+	const toggleWrap = () => {
+		wrap = !wrap;
 	};
 
 	const saveCode = () => {
@@ -535,6 +540,14 @@
 						</div>
 					</button>
 
+					<button
+						class="flex h-6 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-xs font-normal text-base-600 transition-colors duration-100 hover:bg-base-100/40 disabled:opacity-60 dark:text-base-400 dark:hover:bg-base-0/5"
+						aria-pressed={wrap}
+						on:click={toggleWrap}
+					>
+						{wrap ? $i18n.t('No Wrap') : $i18n.t('Wrap')}
+					</button>
+
 					{#if ($config?.features?.enable_code_execution ?? true) && (lang.toLowerCase() === 'python' || lang.toLowerCase() === 'py' || (lang === '' && checkPythonCode(code)))}
 						{#if executing}
 							<div
@@ -598,7 +611,7 @@
 					? editorClassName
 					: executing || stdout || stderr || result
 						? ''
-						: 'rounded-b-2xl'} overflow-hidden"
+						: 'rounded-b-2xl'} overflow-hidden min-w-0"
 				on:keydown|capture={(event) => {
 					// Tab moves focus on, so keyboard users are not trapped in the code block
 					if (event.key === 'Tab') event.stopPropagation();
@@ -616,6 +629,7 @@
 							{id}
 							ariaLabel={$i18n.t('Code Editor')}
 							{lang}
+							{wrap}
 							onSave={() => {
 								saveCode();
 							}}
@@ -633,13 +647,15 @@
 						</div>
 					{:else}
 						<pre
-							class=" hljs p-4 px-5 overflow-x-auto"
+							class=" hljs p-4 px-5 min-w-0 {wrap ? '' : 'overflow-x-auto'}"
 							style="border-top-left-radius: 0px; border-top-right-radius: 0px; {(executing ||
 								stdout ||
 								stderr ||
 								result) &&
 								'border-bottom-left-radius: 0px; border-bottom-right-radius: 0px;'}"><code
-								class="language-{lang} rounded-t-none whitespace-pre text-sm"
+								class="language-{lang} rounded-t-none text-sm {wrap
+									? 'whitespace-pre-wrap break-words'
+									: 'whitespace-pre'}"
 								>{#await import('highlight.js')}{code}{:then { default: hljs }}{#if lang && hljs.getLanguage(lang)}{@html hljs.highlight(
 											code,
 											{

@@ -985,6 +985,15 @@ async def delegate(
             }
             if machine_id_of(run):
                 form_data['machine_id'] = machine_id_of(run)
+            # jvis diagnostic (patch 9): which tools a sub-agent was actually given.
+            log.info(
+                'subagent %s dispatch: model=%s mode=%s tool_ids=%r machine_id=%s',
+                delegation_id,
+                model_id,
+                'background' if background else 'foreground',
+                run.get('tool_ids') or [],
+                machine_id_of(run),
+            )
             await request.app.state.CHAT_COMPLETION_HANDLER(child_request, form_data, user=user)
             # Messages sent to it meanwhile are answered in a later reply, and the user's decision on a tool approval
             # continues a paused one.
@@ -1048,6 +1057,7 @@ async def delegate(
             )
             raise
         except Exception as exc:
+            log.exception('subagent %s failed', delegation_id)
             await Chats.upsert_message_to_chat_by_id_and_message_id(
                 chat_id,
                 reply_id,
