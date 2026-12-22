@@ -225,6 +225,7 @@
 				collapsed={markdown?.document || exporting
 					? false
 					: ($settings?.collapseCodeBlocks ?? false)}
+				wrap={$settings?.wrapCodeBlocks ?? false}
 				{token}
 				lang={token?.lang ?? ''}
 				code={token?.text ?? ''}

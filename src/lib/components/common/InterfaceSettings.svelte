@@ -86,6 +86,7 @@
 	let temporaryChatByDefault = false;
 	let chatFadeStreamingText = true;
 	let collapseCodeBlocks = false;
+	let wrapCodeBlocks = false;
 	let renderMarkdownInUserMessages = true;
 	let renderMarkdownInAssistantMessages = true;
 	let expandDetails = false;
@@ -209,7 +210,8 @@
 			'temporaryChatByDefault',
 			'titleAutoGenerate',
 			'webSearch',
-			'widescreenMode'
+			'widescreenMode',
+			'wrapCodeBlocks'
 		],
 		input: [
 			'ctrlEnterToSend',
@@ -440,6 +442,7 @@
 		copyFormatted = currentSettings?.copyFormatted ?? false;
 
 		collapseCodeBlocks = currentSettings?.collapseCodeBlocks ?? false;
+		wrapCodeBlocks = currentSettings?.wrapCodeBlocks ?? false;
 		renderMarkdownInUserMessages = currentSettings?.renderMarkdownInUserMessages ?? true;
 		renderMarkdownInAssistantMessages = currentSettings?.renderMarkdownInAssistantMessages ?? true;
 		expandDetails = currentSettings?.expandDetails ?? false;
@@ -1526,6 +1529,33 @@
 			</div>
 			<p class={settingDescriptionClass}>
 				{$i18n.t('settings.personal.interface.alwaysCollapseCodeBlocks.description')}
+			</p>
+		</div>
+
+		<div>
+			<div class={settingRowClass}>
+				<label
+					id="always-wrap-label"
+					class={settingLabelClass}
+					for="always-wrap-label-control"
+				>
+					{$i18n.t('Always Word-Wrap Code Blocks')}
+				</label>
+
+				<div class={settingControlClass}>
+					<Switch
+						ariaLabelledbyId="always-wrap-label"
+						tooltip={true}
+						bind:state={wrapCodeBlocks}
+						inherited={isDefaultSetting('wrapCodeBlocks')}
+						on:change={() => {
+							saveSettings({ wrapCodeBlocks });
+						}}
+					/>
+				</div>
+			</div>
+			<p class={settingDescriptionClass}>
+				{$i18n.t('Word-wrap code blocks by default instead of horizontal scrolling.')}
 			</p>
 		</div>
 
